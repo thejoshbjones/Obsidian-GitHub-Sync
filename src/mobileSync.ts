@@ -122,6 +122,10 @@ export class MobileSyncEngine {
 		this.showSyncSuccessNotice = showSyncSuccessNotice;
 	}
 
+	isBusy(): boolean {
+		return this.activeSync !== null;
+	}
+
 	private runExclusive(fn: () => Promise<void>): Promise<void> {
 		if (this.activeSync) {
 			return this.activeSync;
