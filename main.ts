@@ -12,6 +12,7 @@ import {
 
 type DesktopEngineInstance = {
 	syncNotes: () => Promise<void>;
+	pushNotes: () => Promise<void>;
 	checkStatusOnStart: () => Promise<void>;
 };
 
@@ -89,6 +90,14 @@ export default class GHSyncPlugin extends Plugin {
 		}
 	}
 
+	async PushNotes() {
+		if (Platform.isDesktopApp) {
+			await this.getDesktopEngine()?.pushNotes();
+		} else {
+			await this.getMobileEngine().push(false);
+		}
+	}
+
 	async CheckStatusOnStart() {
 		if (Platform.isDesktopApp) {
 			await this.getDesktopEngine()?.checkStatusOnStart();
@@ -113,25 +122,25 @@ export default class GHSyncPlugin extends Plugin {
 			},
 		});
 
-		if (Platform.isMobile) {
-			const pushRibbonEl = this.addRibbonIcon('upload', 'Push to Remote', () => {
-				this.getMobileEngine().push(false);
-			});
-			pushRibbonEl.addClass('gh-sync-push-ribbon');
+		const pushRibbonEl = this.addRibbonIcon('upload', 'Push to Remote', () => {
+			this.PushNotes();
+		});
+		pushRibbonEl.addClass('gh-sync-push-ribbon');
 
+		this.addCommand({
+			id: 'github-sync-push',
+			name: 'Push to Remote',
+			callback: () => {
+				this.PushNotes();
+			},
+		});
+
+		if (Platform.isMobile) {
 			this.addCommand({
 				id: 'github-sync-pull',
 				name: 'Pull from Remote (Mobile)',
 				callback: () => {
 					this.getMobileEngine().pull(false);
-				},
-			});
-
-			this.addCommand({
-				id: 'github-sync-push',
-				name: 'Push to Remote (Mobile)',
-				callback: () => {
-					this.getMobileEngine().push(false);
 				},
 			});
 

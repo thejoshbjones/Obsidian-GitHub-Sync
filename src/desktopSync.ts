@@ -116,6 +116,59 @@ export class DesktopSyncEngine {
 		this.showSyncSuccessNotice();
 	}
 
+	async pushNotes(): Promise<void> {
+		const settings = this.getSettings();
+		const remote = settings.remoteURL.trim();
+		const git = this.createGit();
+
+		// eslint-disable-next-line @typescript-eslint/no-var-requires
+		const os = require('os');
+		const hostname = os.hostname();
+
+		const statusResult = await git.status().catch(() => {
+			this.showNotice('Vault is not a Git repo or git binary cannot be found.', 'ERROR', 10000);
+			return undefined;
+		});
+
+		if (!statusResult) {
+			return;
+		}
+
+		const clean = statusResult.isClean();
+
+		if (clean) {
+			this.showNotice('GitHub Sync: nothing to push (up to date).', 'INFO');
+			return;
+		}
+
+		const date = new Date();
+		const msg = `${hostname} ${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}:${date.getHours()}:${date.getMinutes()}:${date.getSeconds()}`;
+
+		try {
+			await git.add('./*').commit(msg);
+		} catch (e) {
+			this.showNotice(e, 'ERROR', 10000);
+			return;
+		}
+
+		try {
+			await git.removeRemote('origin').catch(() => {});
+			await git.addRemote('origin', remote).catch(() => {});
+		} catch (e) {
+			this.showNotice(e, 'ERROR', 10000);
+			return;
+		}
+
+		try {
+			await git.push('origin', 'main', ['-u']);
+		} catch (e) {
+			this.showNotice(e, 'ERROR', 10000);
+			return;
+		}
+
+		this.showSyncSuccessNotice();
+	}
+
 	async checkStatusOnStart(): Promise<void> {
 		try {
 			const git = this.createGit();
