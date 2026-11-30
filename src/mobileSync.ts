@@ -1,5 +1,6 @@
 import { App, normalizePath, requestUrl, TFile } from 'obsidian';
 import { IgnoreMatcher } from './gitignore';
+import { mergeThreeWay, mergeTwoWay } from './merge';
 import { GHSyncSettings, NotifyFn } from './types';
 
 interface RepoCoordinates {
@@ -370,11 +371,27 @@ export class MobileSyncEngine {
 				if (isTextFile(path)) {
 					const localText = new TextDecoder().decode(await this.readLocalBinary(path));
 					const remoteText = new TextDecoder().decode(remoteBuffer);
-					const merged = `<<<<<<< LOCAL (iPhone)\n${localText}\n=======\n${remoteText}\n>>>>>>> REMOTE (${config.branch})\n`;
+					let merged: string;
+
+					if (lastSha) {
+						const baseBlobData = await this.ghRequest<{ content: string; encoding: string }>(
+							'GET',
+							`/repos/${config.owner}/${config.repo}/git/blobs/${lastSha}`,
+							config.token,
+						);
+						const baseText = new TextDecoder().decode(base64ToArrayBuffer(baseBlobData.content));
+						merged = mergeThreeWay(baseText, localText, remoteText);
+					} else {
+						merged = mergeTwoWay(localText, remoteText);
+					}
+
 					await this.writeLocalBinary(path, new TextEncoder().encode(merged).buffer);
+					// Track remoteBlobSha as the synced baseline so pushInternal pushes the combined file if it differs from remote
+					nextSyncedShas[path] = remoteBlobSha;
+				} else {
+					conflictedFiles.push(path);
+					nextSyncedShas[path] = remoteBlobSha;
 				}
-				conflictedFiles.push(path);
-				nextSyncedShas[path] = remoteBlobSha;
 			}
 		}
 
