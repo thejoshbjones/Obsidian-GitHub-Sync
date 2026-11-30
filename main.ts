@@ -20,12 +20,6 @@ export default class GHSyncPlugin extends Plugin {
 	private desktopEngine: DesktopEngineInstance | null = null;
 	private mobileEngine: MobileSyncEngine | null = null;
 
-	private flushMobilePush(): void {
-		if (!Platform.isMobile || !this.settings.mobilePushOnClose) {
-			return;
-		}
-		this.getMobileEngine().push(true);
-	}
 
 	private shouldShowNotice(severity: NoticeSeverity): boolean {
 		switch (this.settings.noticeLevel) {
@@ -120,6 +114,11 @@ export default class GHSyncPlugin extends Plugin {
 		});
 
 		if (Platform.isMobile) {
+			const pushRibbonEl = this.addRibbonIcon('upload', 'Push to Remote', () => {
+				this.getMobileEngine().push(false);
+			});
+			pushRibbonEl.addClass('gh-sync-push-ribbon');
+
 			this.addCommand({
 				id: 'github-sync-pull',
 				name: 'Pull from Remote (Mobile)',
@@ -136,15 +135,7 @@ export default class GHSyncPlugin extends Plugin {
 				},
 			});
 
-			// Push when switching away from or closing Obsidian on mobile
-			this.registerDomEvent(document, 'visibilitychange', () => {
-				if (document.visibilityState === 'hidden') {
-					this.flushMobilePush();
-				}
-			});
-			this.registerDomEvent(window, 'pagehide', () => {
-				this.flushMobilePush();
-			});
+
 		}
 
 		this.addSettingTab(new GHSyncSettingTab(this.app, this));
@@ -177,7 +168,6 @@ export default class GHSyncPlugin extends Plugin {
 	}
 
 	onunload() {
-		this.flushMobilePush();
 	}
 
 	async loadSettings() {

@@ -431,7 +431,7 @@ export class MobileSyncEngine {
 		return true;
 	}
 
-	private async pushInternal(): Promise<boolean> {
+	private async pushInternal(quietIfNoChanges = true): Promise<boolean> {
 		const config = this.getConfig();
 		if (!config) {
 			return false;
@@ -465,6 +465,9 @@ export class MobileSyncEngine {
 		}
 
 		if (changedOrAdded.length === 0 && deletedPaths.length === 0) {
+			if (!quietIfNoChanges) {
+				this.showNotice('GitHub Sync: nothing to push (up to date).', 'INFO');
+			}
 			return true;
 		}
 
@@ -591,7 +594,7 @@ export class MobileSyncEngine {
 	async push(quiet = true): Promise<void> {
 		return this.runExclusive(async () => {
 			try {
-				const ok = await this.pushInternal();
+				const ok = await this.pushInternal(quiet);
 				if (ok && !quiet) {
 					this.showSyncSuccessNotice();
 				}
