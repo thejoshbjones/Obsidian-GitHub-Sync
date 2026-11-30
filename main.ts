@@ -19,33 +19,10 @@ export default class GHSyncPlugin extends Plugin {
 	settings: GHSyncSettings;
 	private desktopEngine: DesktopEngineInstance | null = null;
 	private mobileEngine: MobileSyncEngine | null = null;
-	private mobilePushTimer: number | null = null;
-
-	private scheduleMobilePush(): void {
-		if (!Platform.isMobile || !this.settings.mobilePushOnClose) {
-			return;
-		}
-		if (this.getMobileEngine().isBusy()) {
-			return;
-		}
-		if (this.mobilePushTimer !== null) {
-			window.clearTimeout(this.mobilePushTimer);
-		}
-		this.mobilePushTimer = window.setTimeout(() => {
-			this.mobilePushTimer = null;
-			if (this.settings.mobilePushOnClose) {
-				this.getMobileEngine().push(true);
-			}
-		}, 5000);
-	}
 
 	private flushMobilePush(): void {
 		if (!Platform.isMobile || !this.settings.mobilePushOnClose) {
 			return;
-		}
-		if (this.mobilePushTimer !== null) {
-			window.clearTimeout(this.mobilePushTimer);
-			this.mobilePushTimer = null;
 		}
 		this.getMobileEngine().push(true);
 	}
@@ -159,8 +136,7 @@ export default class GHSyncPlugin extends Plugin {
 				},
 			});
 
-			// On iOS, visibilitychange/pagehide fire when switching away, but iOS can suspend network
-			// requests quickly—so we also auto-push 5s after edits while the app is still active.
+			// Push when switching away from or closing Obsidian on mobile
 			this.registerDomEvent(document, 'visibilitychange', () => {
 				if (document.visibilityState === 'hidden') {
 					this.flushMobilePush();
@@ -189,12 +165,6 @@ export default class GHSyncPlugin extends Plugin {
 
 		if (Platform.isMobile) {
 			this.app.workspace.onLayoutReady(() => {
-				const onVaultChange = () => this.scheduleMobilePush();
-				this.registerEvent(this.app.vault.on('modify', onVaultChange));
-				this.registerEvent(this.app.vault.on('create', onVaultChange));
-				this.registerEvent(this.app.vault.on('delete', onVaultChange));
-				this.registerEvent(this.app.vault.on('rename', onVaultChange));
-
 				if (this.settings.mobilePullOnLaunch) {
 					this.getMobileEngine().pull(true);
 				} else if (this.settings.checkStatusOnLoad) {

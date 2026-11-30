@@ -468,48 +468,62 @@ export class MobileSyncEngine {
 			return true;
 		}
 
-		let remote = await this.fetchRemoteHead(config.owner, config.repo, config.branch, config.token);
-		if (remote.commitSha !== state.lastSyncedCommitSha) {
+		const refData = await this.ghRequest<{ object: { sha: string } }>(
+			'GET',
+			`/repos/${config.owner}/${config.repo}/git/ref/heads/${encodeURIComponent(config.branch)}`,
+			config.token,
+		);
+		let remoteCommitSha = refData.object.sha;
+
+		if (remoteCommitSha !== state.lastSyncedCommitSha) {
 			const pulledCleanly = await this.pullInternal(true);
 			if (!pulledCleanly) {
 				return false;
 			}
-			remote = await this.fetchRemoteHead(config.owner, config.repo, config.branch, config.token);
-		}
-
-		const treeEntries: GitTreeUpdateEntry[] = [];
-
-		for (const item of changedOrAdded) {
-			// Skip upload if remote already has the exact same blob SHA
-			if (remote.blobs.get(item.path) === item.sha) {
-				continue;
-			}
-			const createdBlob = await this.ghRequest<{ sha: string }>(
-				'POST',
-				`/repos/${config.owner}/${config.repo}/git/blobs`,
+			const refreshedRef = await this.ghRequest<{ object: { sha: string } }>(
+				'GET',
+				`/repos/${config.owner}/${config.repo}/git/ref/heads/${encodeURIComponent(config.branch)}`,
 				config.token,
-				{
-					content: arrayBufferToBase64(item.buffer),
-					encoding: 'base64',
-				},
 			);
-			treeEntries.push({
-				path: item.path,
-				mode: '100644',
-				type: 'blob',
-				sha: createdBlob.sha,
-			});
+			remoteCommitSha = refreshedRef.object.sha;
 		}
 
-		for (const path of deletedPaths) {
-			if (remote.blobs.has(path)) {
-				treeEntries.push({
-					path,
+		const commitData = await this.ghRequest<{ tree: { sha: string } }>(
+			'GET',
+			`/repos/${config.owner}/${config.repo}/git/commits/${remoteCommitSha}`,
+			config.token,
+		);
+		const remoteTreeSha = commitData.tree.sha;
+
+		const uploadResults = await Promise.all(
+			changedOrAdded.map(async (item): Promise<GitTreeUpdateEntry> => {
+				const createdBlob = await this.ghRequest<{ sha: string }>(
+					'POST',
+					`/repos/${config.owner}/${config.repo}/git/blobs`,
+					config.token,
+					{
+						content: arrayBufferToBase64(item.buffer),
+						encoding: 'base64',
+					},
+				);
+				return {
+					path: item.path,
 					mode: '100644',
 					type: 'blob',
-					sha: null,
-				});
-			}
+					sha: createdBlob.sha,
+				};
+			}),
+		);
+
+		const treeEntries: GitTreeUpdateEntry[] = [...uploadResults];
+
+		for (const path of deletedPaths) {
+			treeEntries.push({
+				path,
+				mode: '100644',
+				type: 'blob',
+				sha: null,
+			});
 		}
 
 		if (treeEntries.length > 0) {
@@ -518,7 +532,7 @@ export class MobileSyncEngine {
 				`/repos/${config.owner}/${config.repo}/git/trees`,
 				config.token,
 				{
-					base_tree: remote.treeSha,
+					base_tree: remoteTreeSha,
 					tree: treeEntries,
 				},
 			);
@@ -533,7 +547,7 @@ export class MobileSyncEngine {
 				{
 					message: msg,
 					tree: createdTree.sha,
-					parents: [remote.commitSha],
+					parents: [remoteCommitSha],
 				},
 			);
 
@@ -548,7 +562,7 @@ export class MobileSyncEngine {
 
 			state.lastSyncedCommitSha = createdCommit.sha;
 		} else {
-			state.lastSyncedCommitSha = remote.commitSha;
+			state.lastSyncedCommitSha = remoteCommitSha;
 		}
 
 		const nextSyncedShas: Record<string, string> = {};
